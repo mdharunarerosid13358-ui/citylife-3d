@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>CityLife 3D Multiplayer</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101820;font-family:system-ui,Arial;color:#fff;touch-action:none}
+#game{position:fixed;inset:0}canvas{display:block}
+#top{position:fixed;top:10px;left:10px;right:10px;display:flex;justify-content:space-between;gap:8px;pointer-events:none}
+.panel{background:#101820cc;border:1px solid #ffffff30;border-radius:12px;padding:8px 11px;font-size:12px;backdrop-filter:blur(8px);pointer-events:auto}
+#status{max-width:65%;overflow-wrap:anywhere}
+#menu{position:fixed;inset:0;background:#071018dd;display:flex;align-items:center;justify-content:center;padding:18px}
+#menuCard{width:min(440px,100%);background:#17232e;border:1px solid #ffffff26;border-radius:20px;padding:22px;box-shadow:0 15px 60px #0008}
+h1{font-size:25px;margin:0 0 6px}p{color:#c3d0da;font-size:13px;line-height:1.5}
+input,button{font:inherit;border-radius:10px;border:1px solid #ffffff35;padding:12px;background:#0e1821;color:#fff;width:100%;margin-top:8px}
+button{background:#168b65;border:0;font-weight:700;cursor:pointer}
+button.secondary{background:#334655}
+.row{display:flex;gap:8px}.row>*{flex:1}
+#controls{position:fixed;bottom:18px;left:15px;right:15px;display:flex;justify-content:space-between;align-items:end;pointer-events:none}
+#stick{width:130px;height:130px;border-radius:50%;background:#ffffff20;border:2px solid #ffffff55;position:relative;pointer-events:auto;touch-action:none}
+#nub{width:48px;height:48px;border-radius:50%;background:#ffffffa8;position:absolute;left:39px;top:39px}
+#actions{display:flex;gap:10px;pointer-events:auto}
+.action{width:68px;height:68px;border-radius:50%;background:#17232ecc;border:2px solid #ffffff77;display:grid;place-items:center;font-weight:800;touch-action:none}
+#hint{position:fixed;bottom:158px;left:50%;transform:translateX(-50%);background:#101820bb;padding:7px 11px;border-radius:9px;font-size:11px;white-space:nowrap}
+#toast{position:fixed;top:65px;left:50%;transform:translateX(-50%);background:#101820dd;padding:8px 12px;border-radius:9px;font-size:12px;display:none}
+@media(min-width:800px){#controls{opacity:.75}#hint{bottom:15px;left:50%;transform:translateX(-50%)}}
+</style>
+</head>
+<body>
+<div id="game"></div>
+<div id="top"><div class="panel" id="status">Not connected · Solo practice</div><div class="panel" id="players">Players: 1</div></div>
+<div id="hint">Move: joystick / WASD · Look: drag screen · Sprint: RUN</div>
+<div id="controls">
+  <div id="stick"><div id="nub"></div></div>
+  <div id="actions"><div class="action" id="run">RUN</div><div class="action" id="jump">JUMP</div></div>
+</div>
+<div id="toast"></div>
+<div id="menu">
+ <div id="menuCard">
+  <h1>🌆 CityLife 3D</h1>
+  <p>A small 3D open-city multiplayer prototype. Explore the streets, run around and meet friends. Multiplayer uses peer-to-peer connections; both players need internet.</p>
+  <button id="solo">Play solo</button>
+  <div class="row"><button id="host">Create room</button><button class="secondary" id="join">Join room</button></div>
+  <input id="room" placeholder="Paste host room ID here" autocomplete="off">
+  <p id="roomInfo">Create a room, then share its ID with your friend. Your friend enters it and taps Join room.</p>
+  <p style="font-size:11px">Prototype only: no missions, weapons, voice chat or public matchmaking yet. Use a current browser such as Chrome.</p>
+ </div>
+</div>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+
+const mount=document.querySelector('#game');
+const scene=new THREE.Scene(); scene.background=new THREE.Color(0x87b9d7); scene.fog=new THREE.Fog(0x87b9d7,55,170);
+const camera=new THREE.PerspectiveCamera(65,innerWidth/innerHeight,.1,300);
+const renderer=new THREE.WebGLRenderer({antialias:true}); renderer.setPixelRatio(Math.min(devicePixelRatio,1.7)); renderer.setSize(innerWidth,innerHeight); renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFSoftShadowMap; mount.appendChild(renderer.domElement);
+scene.add(new THREE.HemisphereLight(0xd9efff,0x526044,2));
+const sun=new THREE.DirectionalLight(0xffffff,2.2); sun.position.set(-35,60,25); sun.castShadow=true; sun.shadow.mapSize.set(1024,1024); scene.add(sun);
+const mat=(color,roughness=.9)=>new THREE.MeshStandardMaterial({color,roughness});
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(220,220),mat(0x63835a));ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
+function box(x,y,z,sx,sy,sz,color){const m=new THREE.Mesh(new THREE.BoxGeometry(sx,sy,sz),mat(color));m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;scene.add(m);return m}
+// City blocks and roads
+for(let i=-4;i<=4;i++){
+ const p=i*22;
+ const road1=new THREE.Mesh(new THREE.PlaneGeometry(8,210),mat(0x303943));road1.rotation.x=-Math.PI/2;road1.position.set(p,.015,0);scene.add(road1);
+ const road2=new THREE.Mesh(new THREE.PlaneGeometry(210,8),mat(0x303943));road2.rotation.x=-Math.PI/2;road2.position.set(0,.02,p);scene.add(road2);
+ for(let k=-4;k<=4;k++){let q=k*22; if(Math.abs(q-p)<12)continue;
+   const h=5+Math.random()*17,w=7+Math.random()*5,d=7+Math.random()*5;
+   const colors=[0xb9a58a,0x9baab0,0xc5c0a9,0x9dabbc,0xc4a28a];
+   box(p+(i%2?7:-7),h/2,q+(k%2?7:-7),w,h,d,colors[Math.floor(Math.random()*colors.length)]);
+ }
+}
+// street lamps / trees
+for(let i=0;i<45;i++){const x=(Math.random()-.5)*180,z=(Math.random()-.5)*180;if(Math.abs(x%22)<5||Math.abs(z%22)<5)continue;box(x,.9,z,.35,1.8,.35,0x594b3a);const crown=new THREE.Mesh(new THREE.SphereGeometry(1.5,8,7),mat(0x347849));crown.position.set(x,2.7,z);scene.add(crown);}
+const players=new Map();let myId='local',isHost=false,peer=null,hostConn=null,connections=[];
+const colors=[0x24c5a1,0xffb347,0xe66a83,0x9a8cff,0xf0e36b];
+function makeAvatar(id,color){const g=new THREE.Group();const body=new THREE.Mesh(new THREE.CapsuleGeometry(.48,.8,4,8),mat(color));body.position.y=1.05;body.castShadow=true;g.add(body);const head=new THREE.Mesh(new THREE.SphereGeometry(.32,12,10),mat(0xf0c7a2));head.position.y=1.9;g.add(head);scene.add(g);return g;}
+const local=makeAvatar(myId,colors[0]);local.position.set(0,0,0);players.set(myId,{mesh:local,pos:{x:0,z:0},rot:0});
+function addRemote(id){if(players.has(id))return;const mesh=makeAvatar(id,colors[(players.size)%colors.length]);players.set(id,{mesh,pos:{x:0,z:0},rot:0});updateCount();}
+function updateCount(){document.querySelector('#players').textContent='Players: '+players.size;}
+function setStatus(t){document.querySelector('#status').textContent=t}
+function toast(t){const e=document.querySelector('#toast');e.textContent=t;e.style.display='block';setTimeout(()=>e.style.display='none',2600)}
+function state(){return {x:local.position.x,z:local.position.z,rot:local.rotation.y}}
+function sendState(){const data={type:'state',id:myId,...state()};if(isHost){for(const c of connections)if(c.open)c.send({type:'player',...data});}else if(hostConn?.open)hostConn.send(data);}
+function removeRemote(id){const p=players.get(id);if(p&&id!==myId){scene.remove(p.mesh);players.delete(id);updateCount();}}
+function setupHost(){if(!window.Peer){toast('PeerJS failed to load. Check internet and reload.');return;}peer=new Peer();peer.on('open',id=>{myId=id;isHost=true;players.delete('local');players.set(myId,{mesh:local,pos:{x:0,z:0},rot:0});document.querySelector('#room').value=id;document.querySelector('#roomInfo').textContent='Share this room ID with your friend: '+id;setStatus('Hosting · '+id);document.querySelector('#menu').style.display='none';toast('Room created! Share the ID.');});
+peer.on('connection',conn=>{connections.push(conn);conn.on('open',()=>{addRemote(conn.peer);conn.send({type:'welcome',host:myId});for(const [id,p] of players){if(id!==myId&&id!==conn.peer)conn.send({type:'player',id,x:p.mesh.position.x,z:p.mesh.position.z,rot:p.mesh.rotation.y});}});conn.on('data',d=>{if(d.type==='state'){addRemote(d.id);const p=players.get(d.id);p.mesh.position.set(d.x,0,d.z);p.mesh.rotation.y=d.rot;for(const c of connections)if(c!==conn&&c.open)c.send({type:'player',...d});}});conn.on('close',()=>{removeRemote(conn.peer);connections=connections.filter(c=>c!==conn);});});
+peer.on('error',e=>toast('Connection error: '+e.type));}
+function setupJoin(id){if(!window.Peer){toast('PeerJS failed to load. Check internet and reload.');return;}if(!id.trim()){toast('Enter the host room ID first.');return;}peer=new Peer();peer.on('open',pid=>{myId=pid;players.delete('local');players.set(myId,{mesh:local,pos:{x:0,z:0},rot:0});hostConn=peer.connect(id.trim(),{reliable:true});hostConn.on('open',()=>{setStatus('Connected · '+id.trim());document.querySelector('#menu').style.display='none';toast('Joined city!');sendState();});hostConn.on('data',d=>{if(d.type==='player'){addRemote(d.id);const p=players.get(d.id);if(p){p.mesh.position.set(d.x,0,d.z);p.mesh.rotation.y=d.rot;}}});hostConn.on('close',()=>{setStatus('Disconnected');toast('Host disconnected.');});});peer.on('error',e=>toast('Connection error: '+e.type));}
+document.querySelector('#solo').onclick=()=>{document.querySelector('#menu').style.display='none';setStatus('Solo practice');};
+document.querySelector('#host').onclick=setupHost;
+document.querySelector('#join').onclick=()=>setupJoin(document.querySelector('#room').value);
+
+let joy={x:0,y:0},running=false,jumping=0,velocityY=0,yaw=0,pitch=.18;
+const stick=document.querySelector('#stick'),nub=document.querySelector('#nub');let stickId=null;
+function joyMove(e){const r=stick.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2;let dx=e.clientX-cx,dy=e.clientY-cy;const len=Math.hypot(dx,dy),max=43;if(len>max){dx=dx/len*max;dy=dy/len*max;}joy.x=dx/max;joy.y=dy/max;nub.style.transform=`translate(${dx}px,${dy}px)`;}
+stick.addEventListener('pointerdown',e=>{stickId=e.pointerId;stick.setPointerCapture(stickId);joyMove(e);});
+stick.addEventListener('pointermove',e=>{if(e.pointerId===stickId)joyMove(e);});
+function resetJoy(){stickId=null;joy={x:0,y:0};nub.style.transform='translate(0,0)';}
+stick.addEventListener('pointerup',resetJoy);stick.addEventListener('pointercancel',resetJoy);
+document.querySelector('#run').addEventListener('pointerdown',()=>running=true);document.querySelector('#run').addEventListener('pointerup',()=>running=false);document.querySelector('#run').addEventListener('pointercancel',()=>running=false);
+document.querySelector('#jump').addEventListener('pointerdown',()=>{if(jumping===0)velocityY=7;});
+let keys={};addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;});addEventListener('keyup',e=>{keys[e.key.toLowerCase()]=false;});
+let dragging=false,lastX=0,lastY=0;
+renderer.domElement.addEventListener('pointerdown',e=>{dragging=true;lastX=e.clientX;lastY=e.clientY;});
+addEventListener('pointerup',()=>dragging=false);
+addEventListener('pointermove',e=>{if(!dragging)return;const dx=e.clientX-lastX,dy=e.clientY-lastY;lastX=e.clientX;lastY=e.clientY;yaw-=dx*.005;pitch=Math.max(-.1,Math.min(.8,pitch+dy*.003));});
+const clock=new THREE.Clock();let lastSend=0;
+function animate(){requestAnimationFrame(animate);const dt=Math.min(clock.getDelta(),.05);
+let forward=joy.y*-1+(keys.w?1:0)-(keys.s?1:0),side=joy.x+(keys.d?1:0)-(keys.a?1:0);const mag=Math.hypot(forward,side);if(mag>1){forward/=mag;side/=mag;}
+const speed=running||keys.shift?10:5.5;const angle=yaw;const dx=(Math.sin(angle)*forward+Math.cos(angle)*side)*speed*dt;const dz=(Math.cos(angle)*forward-Math.sin(angle)*side)*speed*dt;
+local.position.x=THREE.MathUtils.clamp(local.position.x+dx,-103,103);local.position.z=THREE.MathUtils.clamp(local.position.z+dz,-103,103);
+if(mag>.05)local.rotation.y=Math.atan2(dx,dz);
+velocityY-=18*dt;local.position.y+=velocityY*dt;if(local.position.y<0){local.position.y=0;velocityY=0;}
+const target=new THREE.Vector3(local.position.x,local.position.y+1.2,local.position.z);
+const dist=10;camera.position.set(target.x+Math.sin(yaw)*dist*Math.cos(pitch),target.y+3+Math.sin(pitch)*dist,target.z+Math.cos(yaw)*dist*Math.cos(pitch));camera.lookAt(target);
+if(performance.now()-lastSend>60){sendState();lastSend=performance.now();}
+renderer.render(scene,camera);}
+animate();
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});
+</script>
+</body></html>
